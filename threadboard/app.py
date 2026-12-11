@@ -18,11 +18,14 @@ STATIC = Path(__file__).parent / "static"
 
 
 def create_app(db_path: str | None = None, default_project: str | None = None,
-               mcp_token: str | None = None, web_token: str | None = None) -> Starlette:
+               mcp_token: str | None = None, web_token: str | None = None,
+               public_port: int | None = None) -> Starlette:
     db_path = db_path or os.environ.get("THREADBOARD_DB", "/data/threadboard.db")
     default_project = default_project or os.environ.get("THREADBOARD_PROJECT", "main")
     mcp_token = mcp_token if mcp_token is not None else os.environ.get("THREADBOARD_MCP_TOKEN", "")
     web_token = web_token if web_token is not None else os.environ.get("THREADBOARD_WEB_TOKEN", "")
+    if public_port is None and os.environ.get("THREADBOARD_PUBLIC_PORT"):
+        public_port = int(os.environ["THREADBOARD_PUBLIC_PORT"])
 
     store = Store(db_path)
     mcp = build_mcp(store, default_project)
@@ -157,6 +160,26 @@ def create_app(db_path: str | None = None, default_project: str | None = None,
     ]
     app.router.routes[0:0] = routes
 
+    if public_port:
+        if not mcp_token:
+            raise SystemExit("THREADBOARD_PUBLIC_PORT требует THREADBOARD_MCP_TOKEN: наружу без ключа не выпускаем.")
+
+        class PublicOnlyMcp:
+            """The port meant for a tunnel serves only /mcp and /health, never the owner's page or API."""
+
+            def __init__(self, asgi):
+                self.asgi = asgi
+
+            async def __call__(self, scope, receive, send):
+                if scope["type"] == "http" and (scope.get("server") or (None, None))[1] == public_port:
+                    path = scope["path"]
+                    if not (path == "/health" or path == "/mcp" or path.startswith("/mcp/")):
+                        await PlainTextResponse("not found", status_code=404)(scope, receive, send)
+                        return
+                await self.asgi(scope, receive, send)
+
+        app.add_middleware(PublicOnlyMcp)
+
     if mcp_token:
 
         class McpAuth:
@@ -183,11 +206,23 @@ async def _json(d):
 
 
 def main() -> None:
+    import asyncio
+
     import uvicorn
 
     host = os.environ.get("THREADBOARD_HOST", "0.0.0.0")
     port = int(os.environ.get("THREADBOARD_PORT", "8787"))
-    uvicorn.run(create_app(), host=host, port=port, log_level="info")
+    public_port = int(os.environ.get("THREADBOARD_PUBLIC_PORT") or 0) or None
+    app = create_app(public_port=public_port)
+    servers = [uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="info"))]
+    if public_port:
+        # second listener for the tunnel; the first one owns the app lifespan
+        servers.append(uvicorn.Server(uvicorn.Config(app, host=host, port=public_port, log_level="info", lifespan="off")))
+
+    async def run():
+        await asyncio.gather(*(s.serve() for s in servers))
+
+    asyncio.run(run())
 
 
 if __name__ == "__main__":

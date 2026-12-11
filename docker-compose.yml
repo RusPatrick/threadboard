@@ -8,6 +8,8 @@ services:
     ports:
       # only this computer by default; to open on the home network use "8787:8787" and set THREADBOARD_WEB_TOKEN
       - "127.0.0.1:${THREADBOARD_PUBLISH_PORT:-8787}:8787"
+      # MCP-only port for a tunnel (serves /mcp and /health, nothing else); used when THREADBOARD_PUBLIC_PORT=8788
+      - "127.0.0.1:8788:8788"
     volumes:
       - threadboard-data:/data
 

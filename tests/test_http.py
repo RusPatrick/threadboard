@@ -42,3 +42,20 @@ async def test_mcp_and_owner_api(tmp_path):
             assert "[ok]" in mine
             state = (await c.get("/api/state")).json()
             assert state["cards"][0]["status"] == "done"
+
+
+@pytest.mark.anyio
+async def test_public_port_serves_only_mcp(tmp_path):
+    with pytest.raises(SystemExit):
+        create_app(str(tmp_path / "n.db"), "main", "", "", public_port=8788)
+    app = create_app(str(tmp_path / "t.db"), "main", "sekret", "", public_port=8788)
+    async with app.router.lifespan_context(app):
+        t = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=t, base_url="http://x:8788") as pub:
+            assert (await pub.get("/")).status_code == 404
+            assert (await pub.get("/api/state")).status_code == 404
+            assert (await pub.get("/health")).status_code == 200
+            r = await pub.post("/mcp", headers={**H, "authorization": "Bearer sekret"}, json=rpc(1, "tools/list"))
+            assert r.status_code == 200
+        async with httpx.AsyncClient(transport=t, base_url="http://x:8787") as local:
+            assert (await local.get("/api/state")).status_code == 200

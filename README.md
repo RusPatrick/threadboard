@@ -29,7 +29,9 @@ claude mcp add --transport http --scope user threadboard http://localhost:8787/m
 ```
 
 Облачные треды claude.ai видят доску только через туннель (например, Cloudflare Tunnel) и свой коннектор
-с адресом `https://<туннель>/mcp?key=<THREADBOARD_MCP_TOKEN>`. Через туннель стоит публиковать только путь `/mcp`.
+с адресом `https://<туннель>/mcp?key=<THREADBOARD_MCP_TOKEN>`. Для туннеля есть отдельный порт: задай
+`THREADBOARD_PUBLIC_PORT=8788` и направь туннель на `http://localhost:8788`. Этот порт отдаёт только `/mcp` (по ключу)
+и `/health`, страница доски и её API через него недоступны.
 
 ## Как это устроено
 
