@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Доска задач</title>
+<meta name="claude:search" content="Доска задач для работы с несколькими тредами Claude: полосы по веткам кода, карточки задач, решений и идей, растущие деревом от того места, где тема прозвучала. Владелец отмечает шаги проверки, нажимает OK или пишет, что доработать, и отвечает на вопросы с вариантами. Похожа на канбан-доску с деревом происхождения.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm work tool, read in seconds
+   IDEA: a branch map on a drafting table, cards pinned where they grew from
+   PICTURE: the lane tree itself with links from parent to child
+   COLOUR and TYPE: white ground; cobalt = work, ochre = your turn, green = done; Inter
+   LAYOUT: summary rail left, tree centre, detail panel right; stacks on phones */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f6f5f2,#1b1c1f);--panel:light-dark(#fff,#25262a);--ink:light-dark(#1f2024,#e8e6e1);
+  --mute:light-dark(#6f6f6f,#a0a0a0);--line:light-dark(#dcdcdc,#3a3b40);
+  --blue:#2f63d6;--blue-bg:light-dark(#e6eefc,#22324f);--ochre:#c08a22;--ochre-bg:light-dark(#fbefd2,#4a3a17);
+  --green:#3c9a5f;--green-bg:light-dark(#e3f3e8,#1f3a29)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:14px/1.45 Inter,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);height:100vh;display:flex;flex-direction:column;overflow-x:clip}
+header{display:flex;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+header h1{font-size:16px;margin:0}
+header .grow{flex:1}
+#counts,#status{color:var(--mute);font-size:13px}
+#status.bad{color:#c33}
+main{flex:1;display:flex;min-height:0}
+#side{width:290px;flex:none;overflow-y:auto;border-right:1px solid var(--line);background:var(--panel);padding:4px 12px 40px}
+#side h3{font-size:13px;color:var(--mute);margin:16px 0 6px;font-weight:600}
+.row{display:flex;gap:6px;margin-top:6px}.row>*{flex:1}
+textarea,input,select{width:100%;font:inherit;font-size:16px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px}
+input[type=checkbox]{width:auto}
+button{font:inherit;border:1px solid var(--line);background:var(--bg);color:inherit;border-radius:6px;padding:6px 11px;cursor:pointer;min-height:34px}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+button.primary{background:var(--green);border-color:var(--green);color:#fff}
+button.warn{border-color:var(--ochre)}
+button:disabled{opacity:.4;cursor:default}
+.badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--line);text-align:center;font-size:11px;color:var(--ink)}
+.badge.y{background:var(--ochre);color:#fff}.badge.b{background:var(--blue);color:#fff}
+.item{padding:5px 6px;border-radius:6px;cursor:pointer;display:flex;gap:6px;align-items:baseline}
+.item:hover{background:var(--bg)}
+.item .t{flex:1}.item .m{color:var(--mute);font-size:12px;white-space:nowrap}
+.item.rejected .t{text-decoration:line-through;color:var(--mute)}
+.item button{padding:0 6px;font-size:12px;min-height:24px}
+.empty{color:var(--mute);font-size:13px;padding:2px 6px}
+#wrap{flex:1;overflow:auto;position:relative}
+#board{position:relative;padding:16px;min-width:100%}
+#links{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.lane{display:flex;border-bottom:1px dashed var(--line);min-height:90px}
+.lane .label{width:170px;flex:none;padding:8px 10px 8px 0;font-size:12px;color:var(--mute);position:sticky;left:0;background:var(--bg);z-index:2}
+.lane .label b{color:var(--ink);font-size:13px;display:block}
+.lane .label button{font-size:11px;padding:0 6px;min-height:22px;margin-top:4px}
+.cells{position:relative;flex:1}
+.card{position:absolute;top:10px;width:172px;min-height:62px;padding:7px 9px;border-radius:8px;background:var(--panel);border:1.5px solid var(--line);cursor:pointer;font-size:13px;z-index:1;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.card .k{font-size:11px;color:var(--mute)}
+.card .s{color:var(--mute);font-size:12px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card.sel{outline:2px solid var(--blue)}
+.work,.sw.work{background:var(--blue-bg)!important;border-color:var(--blue)!important}
+.card.wait,.sw.wait,.card.needs{background:var(--ochre-bg);border-color:var(--ochre)}
+.card.done,.sw.done{background:var(--green-bg);border-color:var(--green)}
+.card.queued,.sw.queued{border:1.5px dashed var(--blue)}
+.card.answered,.sw.answered{border-color:var(--ochre)}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;border:1.5px solid var(--line);margin:0 3px 0 10px;vertical-align:-2px;background:var(--panel)}
+#legend{position:fixed;right:14px;bottom:10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:12px;color:var(--mute)}
+#panel{width:430px;flex:none;overflow-y:auto;border-left:1px solid var(--line);background:var(--panel);padding:14px 16px 60px}
+#panel h2{margin:4px 0 4px;font-size:20px;line-height:1.15}
+.meta{color:var(--mute);font-size:13px}
+.nav{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;font-size:13px}
+.nav a{color:var(--blue);cursor:pointer}
+.said{border-left:3px solid var(--ochre);padding:4px 10px;margin:10px 0;font-style:italic}
+.need{background:var(--ochre-bg);border-radius:8px;padding:10px 12px;margin:12px 0}
+.need h4{margin:0 0 6px}
+.need label{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
+.need label input{margin-top:3px}
+.opts{display:flex;flex-direction:column;gap:5px;margin:6px 0}
+.opts button{text-align:left}
+.opts button.rec::after{content:"  · советую";color:var(--mute);font-size:12px}
+details{border-top:1px solid var(--line);padding:6px 0}
+summary{cursor:pointer;font-weight:600}
+.body{white-space:pre-wrap;margin-top:4px}
+.actions{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.hist{font-size:12px;color:var(--mute)}
+.close{float:right}
+.err{color:#c33;font-size:13px;margin-top:4px}
+#help{position:fixed;top:60px;right:20px;width:min(380px,92vw);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px;z-index:30;box-shadow:0 6px 30px rgba(0,0,0,.15)}
+@media(max-width:800px){main{flex-direction:column;overflow-y:auto}#side,#panel{width:100%;border:none}#wrap{min-height:60vh}#panel{position:fixed;inset:0;z-index:20}#legend{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Доска задач</h1>
+  <span id="counts"></span>
+  <span id="status">загружаю…</span>
+  <span class="grow"></span>
+  <label class="meta"><input type="checkbox" id="showHidden"> скрытые полосы</label>
+  <button id="helpBtn" title="Справка" aria-label="Справка">?</button>
+</header>
+<main>
+  <aside id="side">
+    <h3>Написать Claude</h3>
+    <textarea id="noteText" rows="3" placeholder="Мысль, просьба или вопрос координатору"></textarea>
+    <div class="row"><button id="noteSend">Отправить</button><button id="ideaAdd">Записать как идею</button></div>
+    <div class="err" id="sideErr"></div>
+    <h3>Ждут твоего ответа <span class="badge y" id="nWait"></span></h3><div id="listWait"></div>
+    <h3>Очередь <span class="badge" id="nQueue"></span></h3><div id="listQueue"></div>
+    <h3>В работе <span class="badge b" id="nWork"></span></h3><div id="listWork"></div>
+    <h3>Готово к работе <span class="badge" id="nReady"></span></h3><div id="listReady"></div>
+    <h3>Идеи <span class="badge" id="nIdeas"></span></h3>
+    <div class="row"><select id="ideaFilter"><option value="idea">открытые</option><option value="taken">взятые</option><option value="rejected">отклонённые</option><option value="all">все</option></select><input id="ideaSearch" placeholder="поиск"></div>
+    <div id="listIdeas"></div>
+    <h3>Твои сообщения</h3><div id="listInbox"></div>
+  </aside>
+  <div id="wrap"><div id="board"></div></div>
+  <aside id="panel" hidden></aside>
+</main>
+<div id="legend"><span class="sw work"></span>в работе<span class="sw wait"></span>ждёт тебя<span class="sw done"></span>готово<span class="sw"></span>решение<span class="sw queued"></span>очередь<span class="sw answered"></span>ты ответил</div>
+<div id="help" hidden>
+  <h3>Как читать доску</h3>
+  <p>Каждая полоса — ветка кода. Карточки идут слева направо, линия ведёт от карточки, из которой выросла следующая.</p>
+  <p><b>Жёлтая</b> карточка ждёт тебя: отметь шаги проверки и нажми OK, или напиши, что доработать. «Готово» ставишь только ты.</p>
+  <p>Идеи и подготовленные задачи слева. «Взять в работу» ставит их в очередь, координатор раздаёт очередь тредам.</p>
+  <p>В «Твоих сообщениях» ✓ значит, что Claude забрал и выполнил.</p>
+  <button id="helpClose">Понятно</button>
+</div>
+<script>
+{
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const KIND = {task:"задача",brief:"подготовлено",idea:"идея",decision:"решение",discussion:"обсуждение"};
+const STATUS = {idea:"идея",ready:"готово к работе",queued:"в очереди",work:"в работе",wait:"ждёт тебя",answered:"ты ответил, Claude дорабатывает",done:"готово",rejected:"отклонено",taken:"взята в работу",note:""};
+const INBOX = {ok:"OK",redo:"доработка",answer:"ответ",start:"взять в работу",revise:"правки",reject:"отклонено",question:"вопрос",note:"сообщение",message:"сообщение"};
+const COL = 192, COORD = "coordinator";
+let db = null, cards = new Map(), lanes = [], inbox = [], selected = null, detail = null, unDetail = null;
+
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
+const ago = (t) => t ? new Date(t).toLocaleString("ru-RU", {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "";
+const hist = (d, type, text) => [...(d.history || []), {at: Date.now(), actor: "owner", type, text: text || ""}].slice(-40);
+const needsOf = (status, questions) => status === "wait" || ((questions || []).some((q) => q.answer == null) && !["done","rejected"].includes(status));
+
+function setStatus(t, bad) { const s = $("#status"); s.textContent = t; s.className = bad ? "bad" : ""; }
+
+async function start() {
+  try { db = await claude.use("db"); } catch (e) { db = null; }
+  if (!db) { setStatus("база недоступна в этом окне", true); return; }
+  const timer = setTimeout(() => setStatus("база пока не отвечает, данные могут быть неполными", true), 10000);
+  const fail = (e) => { clearTimeout(timer); setStatus("связь с базой потеряна: " + (e && e.code || ""), true); };
+  db.collection("cards").limit(1000).onSnapshot((s) => {
+    if (!s.metadata.fromCache) { clearTimeout(timer); setStatus(""); }
+    cards = new Map(s.docs.map((d) => [d.id, {id: d.id, ...d.data()}]));
+    render();
+  }, fail);
+  db.collection("lanes").onSnapshot((s) => { lanes = s.docs.map((d) => ({id: d.id, ...d.data()})).sort((a, b) => (a.ord || 0) - (b.ord || 0)); renderBoard(); }, fail);
+  db.collection("inbox").orderBy("at", "desc").limit(40).onSnapshot((s) => { inbox = s.docs.map((d) => ({id: d.id, ...d.data()})); renderInbox(); }, fail);
+}
+
+function render() {
+  const all = [...cards.values()];
+  const n = (f) => all.filter(f).length;
+  const wait = n((c) => c.needs);
+  $("#counts").textContent = `в работе ${n((c) => ["work","answered"].includes(c.status))} · очередь ${n((c) => c.status === "queued")} · ждут тебя ${wait} · готово ${n((c) => c.status === "done")}`;
+  document.title = (wait ? `(${wait}) ` : "") + "Доска задач";
+  renderSide(all); renderBoard();
+  if (selected && !cards.has(selected)) closePanel(); else if (selected) renderPanel();
+}
+
+const item = (c, extra = "") => `<div class="item ${esc(c.status)}" data-id="${esc(c.id)}"><span class="t">${esc(c.title)}</span>${c.thread ? `<span class="m">${esc(c.thread)}</span>` : ""}${extra}</div>`;
+const fill = (sel, list, fn = (x) => item(x)) => { $(sel).innerHTML = list.length ? list.map(fn).join("") : `<div class="empty">пусто</div>`; };
+
+function renderSide(all) {
+  const byTime = (a, b) => (b.at || 0) - (a.at || 0);
+  const wait = all.filter((c) => c.needs).sort(byTime);
+  const queue = all.filter((c) => c.status === "queued").sort((a, b) => (a.prio || 0) - (b.prio || 0));
+  const work = all.filter((c) => ["work","answered"].includes(c.status)).sort(byTime);
+  const ready = all.filter((c) => c.status === "ready").sort(byTime);
+  $("#nWait").textContent = wait.length; $("#nQueue").textContent = queue.length; $("#nWork").textContent = work.length; $("#nReady").textContent = ready.length;
+  fill("#listWait", wait); fill("#listWork", work); fill("#listReady", ready);
+  fill("#listQueue", queue, (x) => item(x, `<button data-move="top" title="наверх" aria-label="наверх">⤒</button><button data-move="up" title="выше" aria-label="выше">↑</button><button data-deq title="убрать из очереди" aria-label="убрать">✕</button>`));
+  const f = $("#ideaFilter").value, q = $("#ideaSearch").value.toLowerCase();
+  const ideas = all.filter((c) => c.kind === "idea").filter((c) => f === "all" || c.status === f)
+    .filter((c) => !q || (c.title + " " + (c.summary || "")).toLowerCase().includes(q)).sort(byTime);
+  $("#nIdeas").textContent = all.filter((c) => c.kind === "idea" && c.status === "idea").length;
+  fill("#listIdeas", ideas);
+}
+
+function renderInbox() {
+  const mine = inbox.filter((i) => i.from === "owner").slice(0, 12);
+  $("#listInbox").innerHTML = mine.length ? mine.map((i) => {
+    const c = i.card && cards.get(i.card);
+    return `<div class="item" ${i.card ? `data-id="${esc(i.card)}"` : ""}><span class="t">${i.done ? "✓" : "…"} ${esc(INBOX[i.kind] || i.kind)}${c ? " · " + esc(c.title) : ""}${i.text ? ": " + esc(String(i.text).slice(0, 60)) : ""}</span><span class="m">${esc(i.to)}</span></div>`;
+  }).join("") : `<div class="empty">пусто</div>`;
+}
+
+function renderBoard() {
+  const board = $("#board"), showHidden = $("#showHidden").checked;
+  const visible = [...cards.values()].filter((c) => c.kind !== "idea" && !["ready","rejected"].includes(c.status));
+  const shown = lanes.filter((l) => showHidden || !l.hidden), ids = new Set(shown.map((l) => l.id)), known = new Set(lanes.map((l) => l.id));
+  const col = new Map(), last = new Map();
+  for (const c of [...visible].sort((a, b) => (a.at || 0) - (b.at || 0))) {
+    let lane = c.lane && known.has(c.lane) ? c.lane : null;
+    if (lane && !ids.has(lane)) continue;
+    let k = 0;
+    if (c.parent && col.has(c.parent)) k = col.get(c.parent) + 1;
+    if (last.has(lane)) k = Math.max(k, last.get(lane) + 1);
+    col.set(c.id, k); last.set(lane, k); c._lane = lane;
+  }
+  let html = "";
+  for (const l of [...shown, {id: null, title: "Без ветки"}]) {
+    const cs = visible.filter((c) => col.has(c.id) && c._lane === l.id);
+    if (l.id === null && !cs.length) continue;
+    const w = (Math.max(-1, ...cs.map((c) => col.get(c.id))) + 1) * COL + 20;
+    html += `<div class="lane"><div class="label"><b>${esc(l.title)}</b>${l.branch && l.branch !== l.title ? esc(l.branch) + "<br>" : ""}${l.merged ? "слито в main<br>" : ""}${l.note ? esc(l.note) : ""}${l.id ? `<br><button data-hide="${esc(l.id)}" data-v="${l.hidden ? 0 : 1}">${l.hidden ? "вернуть" : "скрыть"}</button>` : ""}</div><div class="cells" style="min-width:${w}px">${cs.map((c) => cardHtml(c, col.get(c.id))).join("")}</div></div>`;
+  }
+  board.innerHTML = `<svg id="links"></svg>` + (html || `<p class="empty" style="padding:24px">Доска пока пуста. Карточки появятся, когда треды начнут работу, или когда ты возьмёшь идею в работу.</p>`);
+  requestAnimationFrame(() => drawLinks(visible));
+}
+
+function cardHtml(c, k) {
+  const cls = [c.status, c.needs ? "needs" : "", selected === c.id ? "sel" : ""].join(" ");
+  const sub = c.summary || c.thread || STATUS[c.status] || "";
+  return `<div class="card ${esc(cls)}" data-id="${esc(c.id)}" style="left:${k * COL + 10}px"><div class="k">${esc(KIND[c.kind] || c.kind)}${c.needs ? " · ждёт тебя" : ""}</div><div>${esc(c.title)}</div><div class="s">${esc(sub)}</div></div>`;
+}
+
+function drawLinks(visible) {
+  const board = $("#board"), svg = $("#links"); if (!svg) return;
+  const br = board.getBoundingClientRect();
+  svg.setAttribute("width", board.scrollWidth); svg.setAttribute("height", board.scrollHeight);
+  let p = "";
+  for (const c of visible) {
+    if (!c.parent) continue;
+    const a = board.querySelector(`.card[data-id="${CSS.escape(c.parent)}"]`), b = board.querySelector(`.card[data-id="${CSS.escape(c.id)}"]`);
+    if (!a || !b) continue;
+    const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    const x1 = ra.right - br.left, y1 = ra.top + ra.height / 2 - br.top, x2 = rb.left - br.left, y2 = rb.top + rb.height / 2 - br.top;
+    p += `<path d="M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}" fill="none" stroke="#999" stroke-width="1.3"${Math.abs(y1 - y2) > 5 ? ' stroke-dasharray="4 3"' : ""}/>`;
+  }
+  svg.innerHTML = p;
+}
+
+function openCard(id) {
+  if (!cards.has(id)) return;
+  selected = id; detail = null;
+  if (unDetail) unDetail();
+  unDetail = db.doc("details/" + id).onSnapshot((s) => { detail = s.exists ? s.data() : {}; renderPanel(); }, () => {});
+  document.querySelectorAll(".card.sel").forEach((e) => e.classList.remove("sel"));
+  document.querySelector(`.card[data-id="${CSS.escape(id)}"]`)?.classList.add("sel");
+  $("#panel").hidden = false; $("#panel").scrollTop = 0;
+  renderPanel();
+}
+function closePanel() { if (unDetail) unDetail(); unDetail = null; selected = null; $("#panel").hidden = true; document.querySelectorAll(".card.sel").forEach((e) => e.classList.remove("sel")); }
+
+function renderPanel() {
+  const c = cards.get(selected), d = detail || {}, p = $("#panel");
+  if (!c) return;
+  const keep = {}; p.querySelectorAll("textarea[id]").forEach((t) => (keep[t.id] = t.value));
+  const anc = []; let x = c; while (x && x.parent && anc.length < 6) { x = cards.get(x.parent); if (x) anc.unshift(x); }
+  const kids = [...cards.values()].filter((k) => k.parent === c.id);
+  const checks = d.checks || [], qs = d.questions || [], open = qs.filter((q) => q.answer == null), done = qs.filter((q) => q.answer != null);
+  let need = "";
+  if (c.status === "wait") {
+    const all = checks.length && checks.every((k) => k.done);
+    need += `<div class="need"><h4>Что от тебя нужно: проверь</h4>${checks.map((k, i) => `<label><input type="checkbox" data-check="${i}" ${k.done ? "checked" : ""}> <span>${esc(k.text)}</span></label>`).join("")}
+      <div class="actions"><button class="primary" data-act="ok" ${all ? "" : "disabled"}>OK</button></div>
+      <textarea id="redoText" rows="2" placeholder="Что доработать"></textarea><div class="actions"><button class="warn" data-act="redo">Нужна доработка</button></div></div>`;
+  }
+  if (open.length) need += `<div class="need"><h4>${open.length > 1 ? "Вопросы" : "Вопрос"}</h4>${open.map((q) => `<div><b>${esc(q.text)}</b>${q.why ? `<div class="meta">${esc(q.why)}</div>` : ""}
+      <div class="opts">${(q.options || []).map((o, i) => `<button data-q="${esc(q.id)}" data-a="${esc(o)}" class="${q.recommended === i ? "rec" : ""}">${esc(o)}</button>`).join("")}</div>
+      <textarea id="qa${esc(q.id)}" rows="2" placeholder="Свой ответ"></textarea><div class="actions"><button data-q="${esc(q.id)}" data-own="1">Ответить своим текстом</button></div></div>`).join("")}</div>`;
+  const acts = [];
+  if (c.kind === "idea" && c.status === "idea") acts.push(`<button class="primary" data-act="start">Взять в работу</button>`, `<button data-act="reject">Отклонить</button>`);
+  if (c.status === "ready") acts.push(`<button class="primary" data-act="start">Взять в работу</button>`, `<button data-act="revise">Отправить правки</button>`, `<button data-act="reject">Отклонить</button>`);
+  if (c.status === "queued") acts.push(`<button data-act="dequeue">Убрать из очереди</button>`);
+  if (c.status === "rejected") acts.push(`<button data-act="restore">Вернуть</button>`);
+  const secs = (d.sections || []).map((s, i) => `<details ${i === 0 || s.h === "Что стало" ? "open" : ""}><summary>${esc(s.h)}</summary><div class="body">${esc(s.text)}</div></details>`).join("");
+  p.innerHTML = `<button class="close" data-close aria-label="Закрыть">✕</button>
+    <div class="meta">${esc(KIND[c.kind] || c.kind)} · ${esc(STATUS[c.status] ?? c.status)}${c.thread ? " · ведёт " + esc(c.thread) : ""}</div>
+    <h2>${esc(c.title)}</h2>${c.summary ? `<div>${esc(c.summary)}</div>` : ""}
+    <div class="nav">${anc.map((a) => `<a data-open="${esc(a.id)}">← ${esc(a.title)}</a>`).join("")}${kids.map((k) => `<a data-open="${esc(k.id)}">→ ${esc(k.title)}</a>`).join("")}</div>
+    ${d.owner_words ? `<div class="said">«${esc(d.owner_words)}»</div>` : ""}${d.origin ? `<div class="meta">Откуда: ${esc(d.origin)}</div>` : ""}${d.reject_reason ? `<div class="meta">Отклонено: ${esc(d.reject_reason)}</div>` : ""}
+    ${detail ? need : `<div class="meta">загружаю подробности…</div>`}
+    ${acts.length ? `<textarea id="actText" rows="2" placeholder="Комментарий (для правок и отклонения обязателен)"></textarea><div class="actions">${acts.join("")}</div>` : ""}
+    <div class="err" id="err"></div>${secs}
+    ${done.length ? `<details ${c.kind === "decision" ? "open" : ""}><summary>Вопросы и ответы</summary>${done.map((q) => `<div class="body"><b>${esc(q.text)}</b> → ${esc(q.answer)}</div>`).join("")}</details>` : ""}
+    ${checks.length && c.status !== "wait" ? `<details><summary>Шаги проверки</summary>${checks.map((k) => `<div class="body">${k.done ? "☑" : "☐"} ${esc(k.text)}</div>`).join("")}</details>` : ""}
+    <details><summary>Спросить Claude</summary><textarea id="askText" rows="2" placeholder="Вопрос по этой карточке"></textarea><div class="actions"><button data-act="question">Спросить</button></div></details>
+    <details><summary>История</summary><div class="hist">${(d.history || []).slice().reverse().map((h) => `<div>${ago(h.at)} · ${esc(h.actor)} · ${esc(h.type)} ${esc(h.text)}</div>`).join("")}</div></details>`;
+  for (const [k, v] of Object.entries(keep)) { const t = p.querySelector("#" + CSS.escape(k)); if (t) t.value = v; }
+}
+
+// ---- owner actions: the page is the only place that sets done, rejected or queued
+const send = (card, to, kind, text, data) => db.doc("inbox/" + newId()).set({card: card || null, from: "owner", to: to || COORD, kind, text: text || "", data: data || {}, at: Date.now(), done: false});
+async function freshDetail(id) { const s = await db.doc("details/" + id).get(); return s.exists ? {...s.data()} : {}; }
+async function newCard(c, d) {
+  const id = newId(), now = Date.now();
+  await db.doc("cards/" + id).set({kind: c.kind, status: c.status, title: c.title, summary: c.summary || "", lane: c.lane || null, parent: c.parent || null, thread: c.thread || null, needs: false, prio: c.status === "queued" ? now : 0, at: now, upd: now});
+  await db.doc("details/" + id).set({owner_words: d.owner_words || "", origin: d.origin || "", sections: [], checks: [], questions: [], reject_reason: "", history: [{at: now, actor: "owner", type: "create", text: c.title}]});
+  return id;
+}
+async function setCard(id, patch) { await db.doc("cards/" + id).update({...patch, upd: Date.now()}); }
+
+async function act(action, text, answers) {
+  const id = selected, c = cards.get(id); if (!c) return;
+  const d = await freshDetail(id), to = c.thread || COORD;
+  text = (text || "").trim();
+  const need = (m) => { throw new Error(m); };
+  if (action === "ok") {
+    if (c.status !== "wait") need("OK ставится только карточке, которая ждёт проверки.");
+    if (!(d.checks || []).every((k) => k.done)) need("Сначала отметь все шаги проверки.");
+    await setCard(id, {status: "done", needs: false});
+    await send(id, to, "ok", text || "OK");
+  } else if (action === "redo") {
+    if (!text) need("Напиши, что доработать.");
+    await setCard(id, {status: "answered", needs: false});
+    const fb = await newCard({kind: "decision", status: "note", title: "Отзыв: " + c.title.slice(0, 60), lane: c.lane, parent: id}, {owner_words: text});
+    const child = await newCard({kind: "task", status: "queued", title: "Доработка: " + c.title.slice(0, 60), lane: c.lane, parent: fb, thread: c.thread}, {owner_words: text});
+    await send(child, COORD, "redo", text, {review_card: id, previous_thread: c.thread || null});
+  } else if (action === "answer") {
+    const qs = (d.questions || []).map((q) => ({...q}));
+    let hit = {};
+    for (const q of qs) { const a = answers[q.id]; if (a != null && q.answer == null) { q.answer = String(a); q.answered_at = Date.now(); hit[q.id] = {q: q.text, a: q.answer}; } }
+    if (!Object.keys(hit).length) need("Этот вопрос уже закрыт.");
+    await db.doc("details/" + id).update({questions: qs, history: hist(d, "answer", Object.values(hit).map((h) => h.a).join("; "))});
+    await setCard(id, {needs: needsOf(c.status, qs)});
+    await send(id, to, "answer", text, {answers: hit});
+    return;
+  } else if (action === "start") {
+    if (c.kind === "idea") {
+      await setCard(id, {status: "taken"});
+      const child = await newCard({kind: "task", status: "queued", title: c.title, lane: c.lane, parent: id}, {owner_words: text});
+      await send(child, COORD, "start", text || "Взять в работу: " + c.title);
+    } else if (c.status === "ready") {
+      await setCard(id, {status: "queued", prio: Date.now()});
+      await send(id, COORD, "start", text || "Взять в работу: " + c.title);
+    }
+  } else if (action === "revise") {
+    if (!text) need("Напиши правки.");
+    await send(id, to, "revise", text);
+  } else if (action === "reject") {
+    if (!text) need("Напиши причину: она пригодится, если идея всплывёт снова.");
+    await setCard(id, {status: "rejected"});
+    await db.doc("details/" + id).update({reject_reason: text});
+    await send(id, COORD, "reject", text);
+  } else if (action === "restore") {
+    await setCard(id, {status: c.kind === "idea" ? "idea" : "ready"});
+  } else if (action === "dequeue") {
+    await setCard(id, {status: "ready"});
+    const open = inbox.filter((i) => i.card === id && !i.done && ["start","redo"].includes(i.kind));
+    for (const i of open) await db.doc("inbox/" + i.id).update({done: true, note: "убрано из очереди"});
+  } else if (action === "question") {
+    if (!text) need("Напиши вопрос.");
+    await send(id, to, "question", text);
+  }
+  await db.doc("details/" + id).update({history: hist(await freshDetail(id), action, text)});
+}
+
+async function run(fn, errSel = "#err") {
+  try { await fn(); } catch (e) { const el = $(errSel); if (el) el.textContent = e.message || (e.code ? "Ошибка базы: " + e.code : String(e)); }
+}
+
+document.addEventListener("click", (ev) => {
+  const t = ev.target.closest("button,a,.card,.item") || ev.target;
+  const host = ev.target.closest("[data-id]");
+  if (t.dataset.move) return run(async () => {
+    const q = [...cards.values()].filter((c) => c.status === "queued").sort((a, b) => (a.prio || 0) - (b.prio || 0));
+    const ids = q.map((c) => c.id), i = ids.indexOf(host.dataset.id); ids.splice(i, 1);
+    ids.splice(t.dataset.move === "top" ? 0 : Math.max(0, i - 1), 0, host.dataset.id);
+    for (let n = 0; n < ids.length; n++) if (cards.get(ids[n]).prio !== n + 1) await setCard(ids[n], {prio: n + 1});
+  }, "#sideErr");
+  if (t.hasAttribute("data-deq")) { selected = host.dataset.id; return run(() => act("dequeue"), "#sideErr"); }
+  if (t.dataset.hide) return run(() => db.doc("lanes/" + t.dataset.hide).update({hidden: t.dataset.v === "1"}), "#sideErr");
+  if (t.dataset.open) return openCard(t.dataset.open);
+  if (t.hasAttribute("data-close")) return closePanel();
+  if (t.dataset.act) {
+    const a = t.dataset.act, val = (s) => ($(s)?.value || "");
+    const text = a === "redo" ? val("#redoText") : a === "question" ? val("#askText") : val("#actText");
+    t.disabled = true;
+    return run(async () => { await act(a, text); if (a === "question") $("#askText").value = ""; }).finally(() => { t.disabled = false; });
+  }
+  if (t.dataset.q) {
+    const ans = t.dataset.own ? $("#qa" + CSS.escape(t.dataset.q)).value.trim() : t.dataset.a;
+    if (ans) return run(() => act("answer", "", {[t.dataset.q]: ans}));
+    return;
+  }
+  if (host && !ev.target.closest("#panel")) openCard(host.dataset.id);
+});
+document.addEventListener("change", (ev) => {
+  const t = ev.target;
+  if (t.dataset.check === undefined) return;
+  run(async () => {
+    const d = await freshDetail(selected), checks = (d.checks || []).map((k) => ({...k}));
+    if (!checks[+t.dataset.check]) return;
+    checks[+t.dataset.check].done = t.checked;
+    await db.doc("details/" + selected).update({checks});
+  });
+});
+$("#noteSend").onclick = () => run(async () => {
+  const text = $("#noteText").value.trim(); if (!text) return;
+  await send(null, COORD, "note", text); $("#noteText").value = "";
+}, "#sideErr");
+$("#ideaAdd").onclick = () => run(async () => {
+  const text = $("#noteText").value.trim(); if (!text) return;
+  const title = text.split(/[.!?\n]/)[0].split(/\s+/).slice(0, 6).join(" ");
+  const id = await newCard({kind: "idea", status: "idea", title}, {owner_words: text, origin: "записано с доски " + new Date().toLocaleDateString("ru-RU")});
+  await send(id, COORD, "note", "Новая идея: " + title);
+  $("#noteText").value = "";
+}, "#sideErr");
+$("#showHidden").onchange = renderBoard;
+$("#ideaFilter").onchange = () => renderSide([...cards.values()]);
+$("#ideaSearch").oninput = () => renderSide([...cards.values()]);
+$("#helpBtn").onclick = () => ($("#help").hidden = !$("#help").hidden);
+$("#helpClose").onclick = () => ($("#help").hidden = true);
+new ResizeObserver(() => renderBoard()).observe($("#wrap"));
+start();
+}
+</script>
+</body>
+</html>
