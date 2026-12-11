@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Доска</title>
+<link rel="stylesheet" href="/static/board.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header>
+  <strong>Доска</strong>
+  <select id="project" title="Проект"></select>
+  <span id="counts"></span>
+  <span class="grow"></span>
+  <label class="small"><input type="checkbox" id="showHidden"> скрытые полосы</label>
+  <button id="helpBtn" title="Справка">?</button>
+</header>
+<main>
+  <aside id="side">
+    <section>
+      <h3>Написать Claude</h3>
+      <textarea id="noteText" rows="3" placeholder="Мысль, просьба или вопрос координатору"></textarea>
+      <div class="row"><button id="noteSend">Отправить</button><button id="ideaAdd" class="ghost">Как идею</button></div>
+    </section>
+    <section><h3>Ждут твоего ответа <span class="badge y" id="nWait"></span></h3><div id="listWait"></div></section>
+    <section><h3>Очередь <span class="badge" id="nQueue"></span></h3><div id="listQueue"></div></section>
+    <section><h3>В работе <span class="badge b" id="nWork"></span></h3><div id="listWork"></div></section>
+    <section><h3>Готово к работе <span class="badge" id="nReady"></span></h3><div id="listReady"></div></section>
+    <section>
+      <h3>Идеи <span class="badge" id="nIdeas"></span></h3>
+      <div class="row">
+        <select id="ideaFilter"><option value="open">открытые</option><option value="taken">взятые</option><option value="rejected">отклонённые</option><option value="all">все</option></select>
+        <input id="ideaSearch" placeholder="поиск">
+      </div>
+      <div id="listIdeas"></div>
+    </section>
+    <section><h3>Твои сообщения</h3><div id="listInbox"></div></section>
+    <section><h3>Треды</h3><div id="listThreads"></div></section>
+  </aside>
+  <div id="boardWrap"><div id="board"><svg id="links"></svg></div></div>
+  <aside id="panel" hidden></aside>
+</main>
+<div id="legend">
+  <span class="sw work"></span>в работе <span class="sw wait"></span>ждёт тебя <span class="sw done"></span>готово
+  <span class="sw note"></span>решение <span class="sw queued"></span>очередь <span class="sw answered"></span>ты ответил
+</div>
+<div id="help" hidden>
+  <h2>Как читать доску</h2>
+  <p>Каждая полоса — ветка кода. Карточки идут слева направо, линия ведёт от карточки, из которой выросла следующая.</p>
+  <p><b>Жёлтая</b> карточка ждёт тебя: отметь шаги проверки и нажми OK, или напиши, что доработать. «Готово» ставишь только ты.</p>
+  <p>Идеи и подготовленные задачи живут слева. «Взять в работу» ставит их в очередь, координатор раздаёт очередь тредам.</p>
+  <p>«Твои сообщения» показывают, забрал ли Claude твой ответ: ✓ значит выполнено.</p>
+  <button onclick="this.parentElement.hidden=true">Понятно</button>
+</div>
+<script src="/static/board.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+services:
+  threadboard:
+    build: .
+    image: threadboard:local
+    container_name: threadboard
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # only this computer by default; to open on the home network use "8787:8787" and set THREADBOARD_WEB_TOKEN
+      - "127.0.0.1:${THREADBOARD_PUBLISH_PORT:-8787}:8787"
+    volumes:
+      - threadboard-data:/data
+
+volumes:
+  threadboard-data:
