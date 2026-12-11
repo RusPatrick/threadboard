@@ -13,5 +13,15 @@ services:
     volumes:
       - threadboard-data:/data
 
+  # Cloudflare Tunnel to the MCP-only port. Start with: docker compose --profile tunnel up -d
+  # Needs THREADBOARD_TUNNEL_TOKEN in .env (cloudflared tunnel token <name>) and THREADBOARD_PUBLIC_PORT=8788.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: threadboard-tunnel
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    depends_on: [threadboard]
+    command: tunnel --no-autoupdate run --url http://threadboard:8788 --token ${THREADBOARD_TUNNEL_TOKEN}
+
 volumes:
   threadboard-data:
