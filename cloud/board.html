@@ -136,7 +136,8 @@ let db = null, cards = new Map(), lanes = [], inbox = [], selected = null, detai
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
 const ago = (t) => t ? new Date(t).toLocaleString("ru-RU", {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "";
 const hist = (d, type, text) => [...(d.history || []), {at: Date.now(), actor: "owner", type, text: text || ""}].slice(-40);
-const needsOf = (status, questions) => status === "wait" || ((questions || []).some((q) => q.answer == null) && !["done","rejected"].includes(status));
+const needsOf = (kind, status, questions) => (status === "wait" && ["task","brief"].includes(kind)) || ((questions || []).some((q) => q.answer == null) && !["done","rejected"].includes(status));
+const isRec = (q, i, o) => q.recommended === i || q.recommended === o || String(q.recommended) === String(i);
 
 function setStatus(t, bad) { const s = $("#status"); s.textContent = t; s.className = bad ? "bad" : ""; }
 
@@ -257,14 +258,14 @@ function renderPanel() {
   const kids = [...cards.values()].filter((k) => k.parent === c.id);
   const checks = d.checks || [], qs = d.questions || [], open = qs.filter((q) => q.answer == null), done = qs.filter((q) => q.answer != null);
   let need = "";
-  if (c.status === "wait") {
-    const all = checks.length && checks.every((k) => k.done);
-    need += `<div class="need"><h4>Что от тебя нужно: проверь</h4>${checks.map((k, i) => `<label><input type="checkbox" data-check="${i}" ${k.done ? "checked" : ""}> <span>${esc(k.text)}</span></label>`).join("")}
+  if (c.status === "wait" && (checks.length || !open.length)) {
+    const all = checks.every((k) => k.done);
+    need += `<div class="need"><h4>${checks.length ? "Что от тебя нужно: проверь" : "Что от тебя нужно: подтверди"}</h4>${checks.map((k, i) => `<label><input type="checkbox" data-check="${i}" ${k.done ? "checked" : ""}> <span>${esc(k.text)}</span></label>`).join("")}
       <div class="actions"><button class="primary" data-act="ok" ${all ? "" : "disabled"}>OK</button></div>
       <textarea id="redoText" rows="2" placeholder="Что доработать"></textarea><div class="actions"><button class="warn" data-act="redo">Нужна доработка</button></div></div>`;
   }
   if (open.length) need += `<div class="need"><h4>${open.length > 1 ? "Вопросы" : "Вопрос"}</h4>${open.map((q) => `<div><b>${esc(q.text)}</b>${q.why ? `<div class="meta">${esc(q.why)}</div>` : ""}
-      <div class="opts">${(q.options || []).map((o, i) => `<button data-q="${esc(q.id)}" data-a="${esc(o)}" class="${q.recommended === i ? "rec" : ""}">${esc(o)}</button>`).join("")}</div>
+      <div class="opts">${(q.options || []).map((o, i) => `<button data-q="${esc(q.id)}" data-a="${esc(o)}" class="${isRec(q, i, o) ? "rec" : ""}">${esc(o)}</button>`).join("")}</div>
       <textarea id="qa${esc(q.id)}" rows="2" placeholder="Свой ответ"></textarea><div class="actions"><button data-q="${esc(q.id)}" data-own="1">Ответить своим текстом</button></div></div>`).join("")}</div>`;
   const acts = [];
   if (c.kind === "idea" && c.status === "idea") acts.push(`<button class="primary" data-act="start">Взять в работу</button>`, `<button data-act="reject">Отклонить</button>`);
@@ -320,7 +321,9 @@ async function act(action, text, answers) {
     for (const q of qs) { const a = answers[q.id]; if (a != null && q.answer == null) { q.answer = String(a); q.answered_at = Date.now(); hit[q.id] = {q: q.text, a: q.answer}; } }
     if (!Object.keys(hit).length) need("Этот вопрос уже закрыт.");
     await db.doc("details/" + id).update({questions: qs, history: hist(d, "answer", Object.values(hit).map((h) => h.a).join("; "))});
-    await setCard(id, {needs: needsOf(c.status, qs)});
+    // a decision card waits only for its answers: once they are in, it is a plain note again
+    const st = c.status === "wait" && !["task","brief"].includes(c.kind) && !qs.some((q) => q.answer == null) ? "note" : c.status;
+    await setCard(id, {status: st, needs: needsOf(c.kind, st, qs)});
     await send(id, to, "answer", text, {answers: hit});
     return;
   } else if (action === "start") {

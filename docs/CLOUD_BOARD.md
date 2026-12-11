@@ -28,7 +28,7 @@
   Перед идеей или задачей: `db_query cards where kind==idea` (и task) и сверить заголовки, включая `rejected`.
 - Начал работу по слову владельца: `kind task, status work, thread = я`, полоса `lanes/{id}` по ветке.
 - На проверку: `cards` → `status wait, needs true`; `details` → разделы «Что было», «Что стало», 1–4 `checks` простыми словами.
-- Вопрос владельцу: добавить в `details.questions` (с `ifVersion`), `cards.needs = true`.
+- Вопрос владельцу: добавить в `details.questions` (с `ifVersion`), `cards.needs = true`. Статус не менять: `wait` бывает только у task/brief с шагами проверки, карточка-решение остаётся `note`. `recommended` — номер варианта с нуля.
 - Выполнил входящее: `inbox/{id}` → `done true, note`. Только свои (`to` = я).
 - Координатор раздаёт очередь: `cards` → `status work, thread, lane`; входящее `start`/`redo` → `done`.
 - Сообщение другому треду: `inbox` с `from` = я, `to` = он.
