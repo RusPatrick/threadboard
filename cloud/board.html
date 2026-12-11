@@ -131,7 +131,7 @@ const KIND = {task:"задача",brief:"подготовлено",idea:"иде�
 const STATUS = {idea:"идея",ready:"готово к работе",queued:"в очереди",work:"в работе",wait:"ждёт тебя",answered:"ты ответил, Claude дорабатывает",done:"готово",rejected:"отклонено",taken:"взята в работу",note:""};
 const INBOX = {ok:"OK",redo:"доработка",answer:"ответ",start:"взять в работу",revise:"правки",reject:"отклонено",question:"вопрос",note:"сообщение",message:"сообщение"};
 const COL = 192, COORD = "coordinator";
-let db = null, cards = new Map(), lanes = [], inbox = [], selected = null, detail = null, unDetail = null;
+let cm = null, db = null, cards = new Map(), lanes = [], inbox = [], selected = null, detail = null, unDetail = null;
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
 const ago = (t) => t ? new Date(t).toLocaleString("ru-RU", {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "";
@@ -143,6 +143,7 @@ function setStatus(t, bad) { const s = $("#status"); s.textContent = t; s.classN
 
 async function start() {
   try { db = await claude.use("db"); } catch (e) { db = null; }
+  claude.use("comments").then((c) => { cm = c; }, () => {});
   if (!db) { setStatus("база недоступна в этом окне", true); return; }
   const timer = setTimeout(() => setStatus("база пока не отвечает, данные могут быть неполными", true), 10000);
   const fail = (e) => { clearTimeout(timer); setStatus("связь с базой потеряна: " + (e && e.code || ""), true); };
@@ -290,6 +291,32 @@ function renderPanel() {
 
 // ---- owner actions: the page is the only place that sets done, rejected or queued
 const send = (card, to, kind, text, data) => db.doc("inbox/" + newId()).set({card: card || null, from: "owner", to: to || COORD, kind, text: text || "", data: data || {}, at: Date.now(), done: false});
+// ---- wake Claude: a comment sent to Claude wakes the board's dispatcher thread, which routes the inbox
+const WAKE = {ok: "OK", redo: "нужна доработка", answer: "ответ на вопрос", start: "взять в работу", revise: "правки",
+  reject: "отклонено", question: "вопрос", dequeue: "убрано из очереди", restore: "возвращено", note: "сообщение", idea: "новая идея"};
+function wakeNote(t) { const el = $("#status"); el.textContent = t; el.className = ""; setTimeout(() => { if (el.textContent === t) el.textContent = ""; }, 8000); }
+async function wake(action, c) {
+  if (!cm) { wakeNote("Claude не разбужен: комментарии недоступны в этом окне, ответ заберут при проверке"); return; }
+  const who = c ? (c.thread || COORD) : COORD;
+  const text = `Доска: ${WAKE[action] || action}${c ? ` · «${c.title}» · карточка ${c.id}` : ""} · кому: ${who}. Разбери входящие доски.`;
+  try {
+    const can = await cm.canSendToClaude();
+    if (can !== "available") { wakeNote("Claude не разбужен (" + can + "), ответ заберут при проверке"); return; }
+    const meta = await db.doc("meta/wake").get(), tid = meta.exists ? meta.data().threadId : null;
+    try {
+      if (!tid) throw {code: "not_found"};
+      await cm.sendToClaude({threadId: tid, text});
+    } catch (e) {
+      if (!["not_found","reply_limit","invalid"].includes(e && e.code)) throw e;
+      const anchor = await cm.anchorFor($("header h1"));
+      const r = await cm.sendToClaude({anchor, text});
+      await db.doc("meta/wake").set({threadId: r.threadId, at: Date.now()});
+    }
+    wakeNote("Claude разбужен");
+  } catch (e) {
+    wakeNote("Claude не разбужен" + (e && e.code === "consent_required" ? ": разреши странице комментировать" : e && e.code ? " (" + e.code + ")" : "") + ", ответ заберут при проверке");
+  }
+}
 async function freshDetail(id) { const s = await db.doc("details/" + id).get(); return s.exists ? {...s.data()} : {}; }
 async function newCard(c, d) {
   const id = newId(), now = Date.now();
@@ -369,7 +396,7 @@ document.addEventListener("click", (ev) => {
     ids.splice(t.dataset.move === "top" ? 0 : Math.max(0, i - 1), 0, host.dataset.id);
     for (let n = 0; n < ids.length; n++) if (cards.get(ids[n]).prio !== n + 1) await setCard(ids[n], {prio: n + 1});
   }, "#sideErr");
-  if (t.hasAttribute("data-deq")) { selected = host.dataset.id; return run(() => act("dequeue"), "#sideErr"); }
+  if (t.hasAttribute("data-deq")) { selected = host.dataset.id; const c0 = cards.get(selected); return run(async () => { const w = wake("dequeue", c0); await act("dequeue"); await w; }, "#sideErr"); }
   if (t.dataset.hide) return run(() => db.doc("lanes/" + t.dataset.hide).update({hidden: t.dataset.v === "1"}), "#sideErr");
   if (t.dataset.open) return openCard(t.dataset.open);
   if (t.hasAttribute("data-close")) return closePanel();
@@ -377,11 +404,13 @@ document.addEventListener("click", (ev) => {
     const a = t.dataset.act, val = (s) => ($(s)?.value || "");
     const text = a === "redo" ? val("#redoText") : a === "question" ? val("#askText") : val("#actText");
     t.disabled = true;
-    return run(async () => { await act(a, text); if (a === "question") $("#askText").value = ""; }).finally(() => { t.disabled = false; });
+    const c0 = cards.get(selected);
+    return run(async () => { const w = wake(a, c0); await act(a, text); if (a === "question") $("#askText").value = ""; await w; }).finally(() => { t.disabled = false; });
   }
   if (t.dataset.q) {
     const ans = t.dataset.own ? $("#qa" + CSS.escape(t.dataset.q)).value.trim() : t.dataset.a;
-    if (ans) return run(() => act("answer", "", {[t.dataset.q]: ans}));
+    const c0 = cards.get(selected);
+    if (ans) return run(async () => { const w = wake("answer", c0); await act("answer", "", {[t.dataset.q]: ans}); await w; });
     return;
   }
   if (host && !ev.target.closest("#panel")) openCard(host.dataset.id);
@@ -398,13 +427,13 @@ document.addEventListener("change", (ev) => {
 });
 $("#noteSend").onclick = () => run(async () => {
   const text = $("#noteText").value.trim(); if (!text) return;
-  await send(null, COORD, "note", text); $("#noteText").value = "";
+  await send(null, COORD, "note", text); $("#noteText").value = ""; wake("note", null);
 }, "#sideErr");
 $("#ideaAdd").onclick = () => run(async () => {
   const text = $("#noteText").value.trim(); if (!text) return;
   const title = text.split(/[.!?\n]/)[0].split(/\s+/).slice(0, 6).join(" ");
   const id = await newCard({kind: "idea", status: "idea", title}, {owner_words: text, origin: "записано с доски " + new Date().toLocaleDateString("ru-RU")});
-  await send(id, COORD, "note", "Новая идея: " + title);
+  await send(id, COORD, "note", "Новая идея: " + title); wake("idea", {id, title, thread: null});
   $("#noteText").value = "";
 }, "#sideErr");
 $("#showHidden").onchange = renderBoard;
